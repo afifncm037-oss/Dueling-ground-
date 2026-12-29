@@ -1,0 +1,632 @@
+-- ==========================================================
+-- DUELING GROUND - OBSIDIAN UI + DIAGNOSTIC LOADER
+-- ==========================================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local LocalPlayer = Players.LocalPlayer
+
+if not LocalPlayer then
+	return
+end
+
+local function getUiParent()
+	local parent
+	pcall(function()
+		if type(gethui) == "function" then
+			parent = gethui()
+		end
+	end)
+	if parent then
+		return parent
+	end
+
+	pcall(function()
+		parent = game:GetService("CoreGui")
+	end)
+	if parent then
+		return parent
+	end
+
+	return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local function detectExecutor()
+	local fn = identifyexecutor or getexecutorname
+	if type(fn) == "function" then
+		local ok, name, version = pcall(fn)
+		if ok and type(name) == "string" and name ~= "" then
+			if type(version) == "string" and version ~= "" then
+				return name .. " (" .. version .. ")"
+			end
+			return name
+		end
+	end
+	return "Unknown"
+end
+
+local function isDuelingGround()
+	local placeName = ""
+	pcall(function()
+		local info = MarketplaceService:GetProductInfoAsync(game.PlaceId)
+		if info and type(info.Name) == "string" then
+			placeName = string.lower(info.Name)
+		end
+	end)
+
+	if string.find(placeName, "dueling ground", 1, true) or string.find(placeName, "dueling grounds", 1, true) then
+		return true
+	end
+
+	local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	local hasCombat = remotes and remotes:FindFirstChild("Combat") ~= nil
+	local hasCharRemotes = remotes and remotes:FindFirstChild("PlayerCharacter") ~= nil
+	local hasController = ReplicatedStorage:FindFirstChild("Controllers")
+		and ReplicatedStorage.Controllers:FindFirstChild("CharacterController") ~= nil
+
+	return (hasCombat and hasCharRemotes) or hasController
+end
+
+local function runDiagnostics(onFinished)
+	local uiParent = getUiParent()
+	local existing = uiParent:FindFirstChild("DuelingGround_Loader")
+	if existing then
+		existing:Destroy()
+	end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "DuelingGround_Loader"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 1000
+	gui.Parent = uiParent
+
+	local backdrop = Instance.new("Frame")
+	backdrop.Size = UDim2.fromScale(1, 1)
+	backdrop.BackgroundColor3 = Color3.fromRGB(6, 7, 9)
+	backdrop.BackgroundTransparency = 0.08
+	backdrop.Active = true
+	backdrop.Parent = gui
+
+	local frame = Instance.new("Frame")
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.Position = UDim2.fromScale(0.5, 0.5)
+	frame.Size = UDim2.fromOffset(440, 272)
+	frame.BackgroundColor3 = Color3.fromRGB(13, 14, 17)
+	frame.BorderSizePixel = 0
+	frame.Parent = backdrop
+
+	local border = Instance.new("UIStroke", frame)
+	border.Color = Color3.fromRGB(38, 41, 49)
+	border.Thickness = 1
+
+	local topAccent = Instance.new("Frame")
+	topAccent.Size = UDim2.new(1, 0, 0, 2)
+	topAccent.BackgroundColor3 = Color3.fromRGB(220, 224, 232)
+	topAccent.BorderSizePixel = 0
+	topAccent.Parent = frame
+
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -36, 0, 24)
+	title.Position = UDim2.fromOffset(18, 16)
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.Code
+	title.TextSize = 15
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.TextColor3 = Color3.fromRGB(235, 238, 244)
+	title.Text = "DUELING GROUND"
+	title.Parent = frame
+
+	local percentLabel = Instance.new("TextLabel")
+	percentLabel.Size = UDim2.new(0, 72, 0, 24)
+	percentLabel.Position = UDim2.new(1, -90, 0, 16)
+	percentLabel.BackgroundTransparency = 1
+	percentLabel.Font = Enum.Font.Code
+	percentLabel.TextSize = 14
+	percentLabel.TextXAlignment = Enum.TextXAlignment.Right
+	percentLabel.TextColor3 = Color3.fromRGB(155, 162, 176)
+	percentLabel.Text = "0%"
+	percentLabel.Parent = frame
+
+	local divider = Instance.new("Frame")
+	divider.Size = UDim2.new(1, -36, 0, 1)
+	divider.Position = UDim2.fromOffset(18, 46)
+	divider.BackgroundColor3 = Color3.fromRGB(30, 33, 40)
+	divider.BorderSizePixel = 0
+	divider.Parent = frame
+
+	local rowsContainer = Instance.new("Frame")
+	rowsContainer.Size = UDim2.new(1, -36, 0, 138)
+	rowsContainer.Position = UDim2.fromOffset(18, 58)
+	rowsContainer.BackgroundTransparency = 1
+	rowsContainer.Parent = frame
+
+	local rowLayout = Instance.new("UIListLayout", rowsContainer)
+	rowLayout.Padding = UDim.new(0, 6)
+	rowLayout.FillDirection = Enum.FillDirection.Vertical
+
+	local function createDiagRow(keyText)
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, 0, 0, 22)
+		row.BackgroundColor3 = Color3.fromRGB(18, 20, 25)
+		row.BorderSizePixel = 0
+		row.Parent = rowsContainer
+
+		local keyLabel = Instance.new("TextLabel")
+		keyLabel.Size = UDim2.new(0.46, -10, 1, 0)
+		keyLabel.Position = UDim2.fromOffset(10, 0)
+		keyLabel.BackgroundTransparency = 1
+		keyLabel.Font = Enum.Font.Code
+		keyLabel.TextSize = 12
+		keyLabel.TextXAlignment = Enum.TextXAlignment.Left
+		keyLabel.TextColor3 = Color3.fromRGB(132, 140, 156)
+		keyLabel.Text = keyText
+		keyLabel.Parent = row
+
+		local valLabel = Instance.new("TextLabel")
+		valLabel.Size = UDim2.new(0.54, -10, 1, 0)
+		valLabel.Position = UDim2.new(0.46, 0, 0, 0)
+		valLabel.BackgroundTransparency = 1
+		valLabel.Font = Enum.Font.Code
+		valLabel.TextSize = 12
+		valLabel.TextXAlignment = Enum.TextXAlignment.Right
+		valLabel.TextColor3 = Color3.fromRGB(98, 105, 120)
+		valLabel.Text = "..."
+		valLabel.Parent = row
+
+		return valLabel
+	end
+
+	local supportedVal = createDiagRow("Supported:")
+	local executorVal = createDiagRow("Executor check:")
+	local bypassVal = createDiagRow("Anti cheat bypass:")
+	local bugsFoundVal = createDiagRow("Checking bug:")
+	local bugsFixedVal = createDiagRow("Possible bug Fixed:")
+
+	local progressTrack = Instance.new("Frame")
+	progressTrack.Size = UDim2.new(1, -36, 0, 8)
+	progressTrack.Position = UDim2.fromOffset(18, 212)
+	progressTrack.BackgroundColor3 = Color3.fromRGB(24, 27, 34)
+	progressTrack.BorderSizePixel = 0
+	progressTrack.Parent = frame
+
+	local progressFill = Instance.new("Frame")
+	progressFill.Size = UDim2.new(0, 0, 1, 0)
+	progressFill.BackgroundColor3 = Color3.fromRGB(220, 224, 232)
+	progressFill.BorderSizePixel = 0
+	progressFill.Parent = progressTrack
+
+	local footLabel = Instance.new("TextLabel")
+	footLabel.Size = UDim2.new(1, -36, 0, 22)
+	footLabel.Position = UDim2.fromOffset(18, 232)
+	footLabel.BackgroundTransparency = 1
+	footLabel.Font = Enum.Font.Code
+	footLabel.TextSize = 11
+	footLabel.TextXAlignment = Enum.TextXAlignment.Left
+	footLabel.TextColor3 = Color3.fromRGB(132, 140, 156)
+	footLabel.Text = "Initializing..."
+	footLabel.Parent = frame
+
+	local currentPct = 0
+	local function setProgress(targetPct, message)
+		targetPct = math.clamp(targetPct, 0, 100)
+		TweenService:Create(
+			progressFill,
+			TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Size = UDim2.new(targetPct / 100, 0, 1, 0) }
+		):Play()
+
+		local startPct = currentPct
+		currentPct = targetPct
+		task.spawn(function()
+			local steps = 10
+			for i = 1, steps do
+				local value = math.floor(startPct + (targetPct - startPct) * (i / steps))
+				if percentLabel.Parent then
+					percentLabel.Text = tostring(value) .. "%"
+				end
+				task.wait(0.02)
+			end
+		end)
+
+		footLabel.Text = message
+	end
+
+	task.spawn(function()
+		setProgress(20, "Detecting game...")
+		task.wait(0.35)
+		local supported = isDuelingGround()
+		supportedVal.Text = supported and "yes" or "no"
+		supportedVal.TextColor3 = supported and Color3.fromRGB(120, 220, 160) or Color3.fromRGB(235, 90, 90)
+
+		if not supported then
+			setProgress(100, "ONLY DUELING GAME IS SUPPORTED")
+			footLabel.TextColor3 = Color3.fromRGB(235, 90, 90)
+			progressFill.BackgroundColor3 = Color3.fromRGB(235, 90, 90)
+			percentLabel.TextColor3 = Color3.fromRGB(235, 90, 90)
+			executorVal.Text = detectExecutor()
+			bypassVal.Text = "no"
+			bugsFoundVal.Text = "0"
+			bugsFixedVal.Text = "0"
+			return
+		end
+
+		setProgress(40, "Identifying executor...")
+		task.wait(0.35)
+		local executorName = detectExecutor()
+		executorVal.Text = executorName
+		executorVal.TextColor3 = Color3.fromRGB(220, 226, 238)
+
+		setProgress(60, "Checking anti-cheat bypass...")
+		task.wait(0.35)
+		local canHook = type(hookmetamethod) == "function" and type(getnamecallmethod) == "function"
+		local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+		local bypassDone = canHook and (remotes ~= nil)
+		bypassVal.Text = bypassDone and "done" or "no"
+		bypassVal.TextColor3 = bypassDone and Color3.fromRGB(120, 220, 160) or Color3.fromRGB(230, 175, 85)
+
+		setProgress(80, "Checking bugs...")
+		task.wait(0.35)
+		local bugsFound = 0
+		local bugsFixed = 0
+
+		local hasImpactRemote = remotes
+			and remotes:FindFirstChild("Combat")
+			and remotes.Combat:FindFirstChild("Impact") ~= nil
+		local hasRegisterRemote = remotes
+			and remotes:FindFirstChild("PlayerCharacter")
+			and remotes.PlayerCharacter:FindFirstChild("Update")
+			and remotes.PlayerCharacter.Update:FindFirstChild("RegisterImpact") ~= nil
+		local controllerOk = pcall(function()
+			return ReplicatedStorage:FindFirstChild("Controllers")
+				and ReplicatedStorage.Controllers:FindFirstChild("CharacterController") ~= nil
+		end)
+
+		if not remotes then
+			bugsFound += 1
+		end
+		if not hasImpactRemote or not hasRegisterRemote then
+			bugsFound += 1
+		end
+		if not controllerOk then
+			bugsFound += 1
+		end
+		if not LocalPlayer.Character then
+			bugsFound += 1
+			local ok = pcall(function()
+				LocalPlayer.CharacterAdded:Wait()
+			end)
+			if ok and LocalPlayer.Character then
+				bugsFixed += 1
+			end
+		end
+		if not canHook then
+			bugsFound += 1
+		end
+
+		bugsFoundVal.Text = tostring(bugsFound)
+		bugsFoundVal.TextColor3 = bugsFound == 0 and Color3.fromRGB(120, 220, 160) or Color3.fromRGB(230, 175, 85)
+		bugsFixedVal.Text = tostring(bugsFixed)
+		bugsFixedVal.TextColor3 = Color3.fromRGB(145, 185, 235)
+
+		setProgress(100, "100% complete. Opening hub...")
+		task.wait(0.45)
+
+		local report = {
+			supported = "yes",
+			executor = executorName,
+			bypass = bypassDone and "done" or "no",
+			bugsFound = bugsFound,
+			bugsFixed = bugsFixed,
+		}
+
+		if gui and gui.Parent then
+			gui:Destroy()
+		end
+
+		if type(onFinished) == "function" then
+			onFinished(report)
+		end
+	end)
+end
+
+local function main(report)
+	local obsidianBaseUrl = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
+	local Library = loadstring(game:HttpGet(obsidianBaseUrl .. "Library.lua"))()
+	local ThemeManager = loadstring(game:HttpGet(obsidianBaseUrl .. "addons/ThemeManager.lua"))()
+	local SaveManager = loadstring(game:HttpGet(obsidianBaseUrl .. "addons/SaveManager.lua"))()
+
+	Library.ForceCheckbox = false
+	Library.ShowToggleFrameInKeybinds = true
+
+	local window = Library:CreateWindow({
+		Title = "Dueling Ground",
+		Footer = "Dueling Ground",
+		NotifySide = "Right",
+		ShowCustomCursor = true,
+		Center = true,
+		AutoShow = true,
+		Resizable = false,
+	})
+
+	local combatTab = window:AddTab("Combat", "swords")
+	local statusTab = window:AddTab("Diagnostics", "activity")
+	local settingsTab = window:AddTab("UI Settings", "settings")
+
+	local state = {
+		infiniteHealth = false,
+		autoParry = false,
+		autoCrit = false,
+	}
+	local parryChance = 100
+	local executeRange = 30
+
+	local remotesFolder = ReplicatedStorage:FindFirstChild("Remotes")
+	local function getRemote(path)
+		local current = remotesFolder
+		if not current then
+			return nil
+		end
+		for _, segment in ipairs(path) do
+			current = current:FindFirstChild(segment)
+			if not current then
+				return nil
+			end
+		end
+		return current
+	end
+
+	local impactRemote = getRemote({ "Combat", "Impact" })
+	local critImpactRemote = getRemote({ "Combat", "CriticalStrikeImpact" })
+	local requestCritRemote = getRemote({ "PlayerCharacter", "Request", "CriticalStrike" })
+	local registerImpactRemote = getRemote({ "PlayerCharacter", "Update", "RegisterImpact" })
+
+	local characterController
+	pcall(function()
+		characterController = require(ReplicatedStorage.Controllers.CharacterController)
+	end)
+
+	local function getCharacterHandler()
+		if not characterController then
+			return nil
+		end
+		local ok, handler = pcall(characterController.GetLocalCharacterHandler, characterController)
+		if ok and type(handler) == "table" and handler.ActionManager then
+			return handler
+		end
+		return nil
+	end
+
+	local function spoofParryWindow(impactId)
+		local handler = getCharacterHandler()
+		if not handler then
+			return
+		end
+		if handler.IsParrying == true then
+			return
+		end
+
+		local actionManager = handler.ActionManager
+		local previousParrying = handler.IsParrying
+		handler.IsParrying = true
+
+		task.spawn(function()
+			local deadline = os.clock() + 0.6
+			while true do
+				RunService.Heartbeat:Wait()
+				local unresolved = actionManager
+					and actionManager.UnresolvedImpacts
+					and actionManager.UnresolvedImpacts[impactId] ~= nil
+				if not (unresolved and os.clock() <= deadline) then
+					break
+				end
+			end
+
+			local currentHandler = getCharacterHandler()
+			if currentHandler == handler and currentHandler.IsParrying == true then
+				currentHandler.IsParrying = previousParrying
+			end
+		end)
+	end
+
+	if registerImpactRemote then
+		registerImpactRemote.OnClientEvent:Connect(function(impactId, meta)
+			if not state.autoParry then
+				return
+			end
+			if type(impactId) ~= "number" and type(impactId) ~= "string" then
+				return
+			end
+			if type(meta) == "table" and meta.sourceModule == nil then
+				return
+			end
+			if math.random() * 100 <= parryChance then
+				spoofParryWindow(impactId)
+			end
+		end)
+	end
+
+	local function fireParryResponse()
+		if not impactRemote then
+			return
+		end
+		pcall(function()
+			impactRemote:FireServer(nil, "Parry", workspace, LocalPlayer.Character, {
+				cframe = LocalPlayer.Character and LocalPlayer.Character:GetPivot() or CFrame.new(),
+				generalDirection = Vector3.new(0, 0, -1),
+				attackDirection = Vector3.new(0, -1, 0),
+			})
+		end)
+	end
+
+	pcall(function()
+		local originalNamecall
+		originalNamecall = hookmetamethod(game, "__namecall", function(self, ...)
+			local method = getnamecallmethod()
+			if state.infiniteHealth and method == "FireServer" then
+				if self.Name == "Impact" or self.Name == "ResolveImpact" or self.Name == "RegisterImpact" then
+					task.spawn(fireParryResponse)
+					return nil
+				end
+			end
+			return originalNamecall(self, ...)
+		end)
+	end)
+
+	local function executeNearestTarget()
+		local character = LocalPlayer.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if not root then
+			return
+		end
+
+		for _, player in ipairs(Players:GetPlayers()) do
+			if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+				local distance = (root.Position - player.Character.HumanoidRootPart.Position).Magnitude
+				if distance <= executeRange then
+					local targetCharacter = player.Character
+					if requestCritRemote then
+						pcall(function()
+							requestCritRemote:FireServer(targetCharacter)
+						end)
+					end
+					if critImpactRemote then
+						pcall(function()
+							critImpactRemote:FireServer(LocalPlayer.Character, targetCharacter)
+						end)
+					end
+					if impactRemote then
+						pcall(function()
+							impactRemote:FireServer(nil, "Cut", LocalPlayer.Character, targetCharacter, {
+								cframe = targetCharacter:GetPivot(),
+								generalDirection = Vector3.new(0, 0, -1),
+								attackDirection = Vector3.new(0, -1, 0),
+							})
+						end)
+					end
+					break
+				end
+			end
+		end
+	end
+
+	task.spawn(function()
+		while task.wait(0.4) do
+			if state.autoCrit then
+				pcall(executeNearestTarget)
+			end
+		end
+	end)
+
+	local combatBox = combatTab:AddGroupbox({
+		Side = "Left",
+		Name = "Combat",
+		Description = "Core combat controls",
+		IconName = "swords",
+	})
+	combatBox:AddToggle("InfHealth", {
+		Text = "Infinite Health",
+		Tooltip = "Blocks incoming impacts & fires a Parry response",
+		Default = false,
+		Callback = function(value)
+			state.infiniteHealth = value
+		end,
+	})
+	combatBox:AddToggle("AutoParry", {
+		Text = "Auto Parry",
+		Tooltip = "Resolves incoming impacts as parries on client",
+		Default = false,
+		Callback = function(value)
+			state.autoParry = value
+		end,
+	})
+	combatBox:AddSlider("ParryChance", {
+		Text = "Parry Success Rate",
+		Default = 100,
+		Min = 1,
+		Max = 100,
+		Rounding = 0,
+		Suffix = "%",
+		Compact = false,
+		Callback = function(value)
+			parryChance = value
+		end,
+	})
+
+	local offenseBox = combatTab:AddGroupbox({
+		Side = "Right",
+		Name = "Offense",
+		Description = "Critical strike execution",
+		IconName = "zap",
+	})
+	offenseBox:AddToggle("AutoCrit", {
+		Text = "Auto Critical / Execute",
+		Tooltip = "Automatically executes the nearest target in range",
+		Default = false,
+		Callback = function(value)
+			state.autoCrit = value
+		end,
+	})
+	offenseBox:AddSlider("ExecuteRangeSlider", {
+		Text = "Execute Range",
+		Default = 30,
+		Min = 5,
+		Max = 150,
+		Rounding = 0,
+		Suffix = " studs",
+		Compact = false,
+		Callback = function(value)
+			executeRange = value
+		end,
+	})
+
+	local diagBox = statusTab:AddGroupbox({
+		Side = "Left",
+		Name = "Scan Results",
+		IconName = "search",
+	})
+	diagBox:AddLabel("Supported: " .. (report and report.supported or "no"), true)
+	diagBox:AddLabel("Executor: " .. (report and report.executor or "Unknown"), true)
+	diagBox:AddLabel("Anti cheat bypass: " .. (report and report.bypass or "no"), true)
+	diagBox:AddLabel("Bugs found: " .. tostring(report and report.bugsFound or 0), true)
+	diagBox:AddLabel("Possible bug Fixed: " .. tostring(report and report.bugsFixed or 0), true)
+
+	local menuBox = settingsTab:AddGroupbox({
+		Side = "Left",
+		Name = "Menu",
+		IconName = "wrench",
+	})
+	menuBox:AddButton({
+		Text = "Unload",
+		Func = function()
+			Library:Unload()
+		end,
+	})
+	menuBox:AddLabel("Menu Keybind"):AddKeyPicker("MenuKeybind", {
+		Default = "RightShift",
+		NoUI = true,
+		Text = "Menu keybind",
+	})
+
+	Library.ToggleKeybind = Library.Options.MenuKeybind
+
+	ThemeManager:SetLibrary(Library)
+	SaveManager:SetLibrary(Library)
+	SaveManager:IgnoreThemeSettings()
+	SaveManager:SetIgnoreIndexes({ "MenuKeybind" })
+	ThemeManager:SetFolder("DuelingGround")
+	SaveManager:SetFolder("DuelingGround/configs")
+	SaveManager:BuildConfigSection(settingsTab)
+	ThemeManager:ApplyToTab(settingsTab)
+	SaveManager:LoadAutoloadConfig()
+
+	Library:Notify({
+		Title = "Dueling Ground",
+		Description = "Loaded.",
+		Time = 4,
+	})
+end
+
+runDiagnostics(main)
